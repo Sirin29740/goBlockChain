@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"goblockchain/blockchain"
 	"goblockchain/utils"
+	"goblockchain/wallet"
 	"os"
 	"runtime"
 	"strconv"
@@ -15,22 +16,105 @@ type CommandLine struct{}
 
 func (cli *CommandLine) printUsage() {
 	fmt.Println("Welcome to Leo Cao's tiny blockchain system, usage is as follows:")
-	fmt.Println("--------------------------------------------------------------------------------------------------------------")
-	fmt.Println("All you need is to first create a blockchain and declare the owner.")
-	fmt.Println("And then you can make transactions.")
-	fmt.Println("--------------------------------------------------------------------------------------------------------------")
-	fmt.Println("createblockchain -address ADDRESS                   ----> Creates a blockchain with the owner you input")
-	fmt.Println("balance -address ADDRESS                            ----> Back the balance of the address you input")
-	fmt.Println("blockchaininfo                                      ----> Prints the blocks in the chain")
-	fmt.Println("send -from FROADDRESS -to TOADDRESS -amount AMOUNT  ----> Make a transaction and put it into candidate block")
-	fmt.Println("mine                                                ----> Mine and add a block to the chain")
-	fmt.Println("--------------------------------------------------------------------------------------------------------------")
+	fmt.Println("---------------------------------------------------------------------------------------------------------------------------------------------------------")
+	fmt.Println("All you need is to first create a wallet.")
+	fmt.Println("And then you can use the wallet address to create a blockchain and declare the owner.")
+	fmt.Println("Make transactions to expand the blockchain.")
+	fmt.Println("In addition, don't forget to run mine function after transatcions are collected.")
+	fmt.Println("---------------------------------------------------------------------------------------------------------------------------------------------------------")
+	fmt.Println("createwallet -refname REFNAME                       ----> Creates and save a wallet. The refname is optional.")
+	fmt.Println("walletinfo -refname NAME -address Address           ----> Print the information of a wallet. At least one of the refname and address is required.")
+	fmt.Println("walletsupdate                                       ----> Registrate and update all the wallets (especially when you have added an existed .wlt file).")
+	fmt.Println("walletslist                                         ----> List all the wallets found (make sure you have run walletsupdate first).")
+	fmt.Println("createblockchain -refname NAME -address ADDRESS     ----> Creates a blockchain with the owner you input (address or refname).")
+	fmt.Println("balance -refname NAME -address ADDRESS              ----> Back the balance of a wallet using the address (or refname) you input.")
+	fmt.Println("blockchaininfo                                      ----> Prints the blocks in the chain.")
+	fmt.Println("send -from FROADDRESS -to TOADDRESS -amount AMOUNT  ----> Make a transaction and put it into candidate block.")
+	fmt.Println("sendbyrefname -from NAME1 -to NAME2 -amount AMOUNT  ----> Make a transaction and put it into candidate block using refname.")
+	fmt.Println("mine                                                ----> Mine and add a block to the chain.")
+	fmt.Println("---------------------------------------------------------------------------------------------------------------------------------------------------------")
 }
+
+func (cli *CommandLine) createWallet(refname string) {
+	newWallet := wallet.NewWallet()
+	newWallet.Save()
+	refList := wallet.LoadRefList()
+	refList.BindRef(string(newWallet.Address()), refname)
+	refList.Save()
+	fmt.Println("Succeed in creating wallet.")
+}
+
+func (cli *CommandLine) walletInfoRefName(refname string) {
+	refList := wallet.LoadRefList()
+	address, err := refList.FindRef(refname)
+	utils.Handler(err)
+	cli.walletInfo(address)
+}
+
+func (cli *CommandLine) walletInfo(address string) {
+	wlt := wallet.LoadWallet(address)
+	refList := wallet.LoadRefList()
+	fmt.Printf("Wallet address:%x\n", wlt.Address())
+	// 1. 获取公钥的 X 坐标 (它是 *big.Int 类型)
+	XCoord := wlt.PrivateKey.PublicKey.X
+
+	// 2. 将大整数 X 转换为字节切片并打印十六进制
+	fmt.Printf("Public Key X: %x\n", XCoord.Bytes())
+
+	// 打印 Y 坐标
+	YCoord := wlt.PrivateKey.PublicKey.Y
+	fmt.Printf("Public Key Y: %x\n", YCoord.Bytes())
+	fmt.Printf("Reference Name:%s\n", (*refList)[address])
+}
+
+func (cli *CommandLine) walletsUpdate() {
+	refList := wallet.LoadRefList()
+	refList.Update()
+	refList.Save()
+	fmt.Println("Succeed in updating wallets.")
+}
+
+func (cli *CommandLine) walletsList() {
+	refList := wallet.LoadRefList()
+	for address, _ := range *refList {
+		wlt := wallet.LoadWallet(address)
+		fmt.Println("--------------------------------------------------------------------------------------------------------------")
+		fmt.Printf("Wallet address:%s\n", address)
+		// 1. 获取公钥的 X 坐标 (它是 *big.Int 类型)
+		XCoord := wlt.PrivateKey.PublicKey.X
+
+		// 2. 将大整数 X 转换为字节切片并打印十六进制
+		fmt.Printf("Public Key X: %x\n", XCoord.Bytes())
+
+		// 打印 Y 坐标
+		YCoord := wlt.PrivateKey.PublicKey.Y
+		fmt.Printf("Public Key Y: %x\n", YCoord.Bytes())
+		fmt.Printf("Reference Name:%s\n", (*refList)[address])
+		fmt.Println("--------------------------------------------------------------------------------------------------------------")
+		fmt.Println()
+	}
+}
+
+func (cli *CommandLine) createBlockChainRefName(refname string) {
+	refList := wallet.LoadRefList()
+	address, err := refList.FindRef(refname)
+	utils.Handler(err)
+	cli.createBlockChain(address)
+}
+
 func (cli *CommandLine) createBlockChain(address string) {
 	newChain := blockchain.InitBlockChain([]byte(address))
 	newChain.Database.Close()
 	fmt.Println("Finished creating blockchain, and the owner is: ", address)
 }
+
+func (cli *CommandLine) balanceRefName(refname string) {
+	refList := wallet.LoadRefList()
+	address, err := refList.FindRef(refname)
+	utils.Handler(err)
+	cli.balance(address)
+}
+
 func (cli *CommandLine) balance(address string) {
 	chain := blockchain.ContinueBlockChain()
 	defer chain.Database.Close()
@@ -38,6 +122,7 @@ func (cli *CommandLine) balance(address string) {
 	balance, _ := chain.FindUTXOs([]byte(address))
 	fmt.Printf("Address:%s, Balance:%d \n", address, balance)
 }
+
 func (cli *CommandLine) getBlockChainInfo() {
 	chain := blockchain.ContinueBlockChain()
 	defer chain.Database.Close()
@@ -58,6 +143,16 @@ func (cli *CommandLine) getBlockChainInfo() {
 		}
 	}
 }
+
+func (cli *CommandLine) sendRefName(fromRefname, toRefname string, amount int) {
+	refList := wallet.LoadRefList()
+	fromAddress, err := refList.FindRef(fromRefname)
+	utils.Handler(err)
+	toAddress, err := refList.FindRef(toRefname)
+	utils.Handler(err)
+	cli.send(fromAddress, toAddress, amount)
+}
+
 func (cli *CommandLine) send(from, to string, amount int) {
 	chain := blockchain.ContinueBlockChain()
 	defer chain.Database.Close()
@@ -71,12 +166,14 @@ func (cli *CommandLine) send(from, to string, amount int) {
 	tp.SaveFile()
 	fmt.Println("Success!")
 }
+
 func (cli *CommandLine) mine() {
 	chain := blockchain.ContinueBlockChain()
 	defer chain.Database.Close()
 	chain.RunMine()
 	fmt.Println("Finish Mining")
 }
+
 func (cli *CommandLine) validateArgs() {
 	if len(os.Args) < 2 {
 		cli.printUsage()
@@ -87,19 +184,48 @@ func (cli *CommandLine) validateArgs() {
 func (cli *CommandLine) Run() {
 	cli.validateArgs()
 
+	createWalletCmd := flag.NewFlagSet("createwallet", flag.ExitOnError)    // new command
+	walletInfoCmd := flag.NewFlagSet("walletinfo", flag.ExitOnError)        // new command
+	walletsUpdateCmd := flag.NewFlagSet("walletsupdate ", flag.ExitOnError) // new command
+	walletsListCmd := flag.NewFlagSet("walletslist", flag.ExitOnError)      // new command
 	createBlockChainCmd := flag.NewFlagSet("createblockchain", flag.ExitOnError)
 	balanceCmd := flag.NewFlagSet("balance", flag.ExitOnError)
 	getBlockChainInfoCmd := flag.NewFlagSet("blockchaininfo", flag.ExitOnError)
 	sendCmd := flag.NewFlagSet("send", flag.ExitOnError)
+	sendByRefNameCmd := flag.NewFlagSet("sendbyrefname", flag.ExitOnError) // this is never needed in real blockchain system.
 	mineCmd := flag.NewFlagSet("mine", flag.ExitOnError)
 
+	createWalletRefName := createWalletCmd.String("refname", "", "The refname of the wallet, and this is optimal") // this line is new
+	walletInfoRefName := walletInfoCmd.String("refname", "", "The refname of the wallet")                          // this line is new
+	walletInfoAddress := walletInfoCmd.String("address", "", "The address of the wallet")                          // this line is new
 	createBlockChainOwner := createBlockChainCmd.String("address", "", "The address refer to the owner of blockchain")
-	balanceAddress := balanceCmd.String("address", "", "Who need to get balance amount")
+	createBlockChainByRefNameOwner := createBlockChainCmd.String("refname", "", "The name refer to the owner of blockchain") // this line is new
+	balanceAddress := balanceCmd.String("address", "", "Who needs to get balance amount")
+	balanceRefName := balanceCmd.String("refname", "", "Who needs to get balance amount") // this line is new
+	sendByRefNameFrom := sendByRefNameCmd.String("from", "", "Source refname")            // this line is new
+	sendByRefNameTo := sendByRefNameCmd.String("to", "", "Destination refname")           // this line is new
+	sendByRefNameAmount := sendByRefNameCmd.Int("amount", 0, "Amount to send")            // this line is new
 	sendFromAddress := sendCmd.String("from", "", "Source address")
 	sendToAddress := sendCmd.String("to", "", "Destination address")
 	sendAmount := sendCmd.Int("amount", 0, "Amount to send")
 
 	switch os.Args[1] {
+	case "createwallet": // this case is new
+		err := createWalletCmd.Parse(os.Args[2:])
+		utils.Handler(err)
+
+	case "walletinfo": // this case is new
+		err := walletInfoCmd.Parse(os.Args[2:])
+		utils.Handler(err)
+
+	case "walletsupdate": // this case is new
+		err := walletsUpdateCmd.Parse(os.Args[2:])
+		utils.Handler(err)
+
+	case "walletslist": // this case is new
+		err := walletsListCmd.Parse(os.Args[2:])
+		utils.Handler(err)
+
 	case "createblockchain":
 		err := createBlockChainCmd.Parse(os.Args[2:])
 		utils.Handler(err)
@@ -116,6 +242,10 @@ func (cli *CommandLine) Run() {
 		err := sendCmd.Parse(os.Args[2:])
 		utils.Handler(err)
 
+	case "sendbyrefname": // this case is new
+		err := sendByRefNameCmd.Parse(os.Args[2:])
+		utils.Handler(err)
+
 	case "mine":
 		err := mineCmd.Parse(os.Args[2:])
 		utils.Handler(err)
@@ -125,20 +255,63 @@ func (cli *CommandLine) Run() {
 		runtime.Goexit()
 	}
 
+	if createWalletCmd.Parsed() {
+		cli.createWallet(*createWalletRefName)
+	}
+
+	if walletInfoCmd.Parsed() {
+		if *walletInfoAddress == "" {
+			if *walletInfoRefName == "" {
+				walletInfoCmd.Usage()
+				runtime.Goexit()
+			} else {
+				cli.walletInfoRefName(*walletInfoRefName)
+			}
+		} else {
+			cli.walletInfo(*walletInfoAddress)
+		}
+	}
+
+	if walletsUpdateCmd.Parsed() {
+		cli.walletsUpdate()
+	}
+
+	if walletsListCmd.Parsed() {
+		cli.walletsList()
+	}
+
 	if createBlockChainCmd.Parsed() {
 		if *createBlockChainOwner == "" {
-			createBlockChainCmd.Usage()
-			runtime.Goexit()
+			if *createBlockChainByRefNameOwner == "" {
+				createBlockChainCmd.Usage()
+				runtime.Goexit()
+			} else {
+				cli.createBlockChainRefName(*createBlockChainByRefNameOwner)
+			}
+		} else {
+			cli.createBlockChain(*createBlockChainOwner)
 		}
-		cli.createBlockChain(*createBlockChainOwner)
 	}
 
 	if balanceCmd.Parsed() {
 		if *balanceAddress == "" {
-			balanceCmd.Usage()
+			if *balanceRefName == "" {
+				balanceCmd.Usage()
+				runtime.Goexit()
+			} else {
+				cli.balanceRefName(*balanceRefName)
+			}
+		} else {
+			cli.balance(*balanceAddress)
+		}
+	}
+
+	if sendByRefNameCmd.Parsed() {
+		if *sendByRefNameFrom == "" || *sendByRefNameTo == "" || *sendByRefNameAmount <= 0 {
+			sendByRefNameCmd.Usage()
 			runtime.Goexit()
 		}
-		cli.balance(*balanceAddress)
+		cli.sendRefName(*sendByRefNameFrom, *sendByRefNameTo, *sendByRefNameAmount)
 	}
 
 	if sendCmd.Parsed() {

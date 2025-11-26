@@ -52,7 +52,7 @@ func Base58Decode(input []byte) []byte {
 	return decode
 }
 func PubHash2Address(pubHash []byte) []byte {
-	netHash := append([]byte(constcoe.NetworkVersion), pubHash...)
+	netHash := append([]byte{constcoe.NetworkVersion}, pubHash...)
 	checkSum := CheckSum(netHash)
 	finalHash := append(netHash, checkSum...)
 	address := Base58Encode(finalHash)
